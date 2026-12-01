@@ -1,0 +1,37 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function userDoc() {
+      return firestore.get(/databases/(default)/documents/gradeflow_users/$(request.auth.uid)).data;
+    }
+
+    // School logos are publicly readable so they can appear on student reports.
+    // Only the authenticated admin assigned to that center may upload/replace one.
+    match /school-logos/{centerId}/{fileName} {
+      allow read: if true;
+      allow write: if request.auth != null
+        && userDoc().role == 'admin'
+        && userDoc().centerId == centerId
+        && request.resource != null
+        && request.resource.size < 2 * 1024 * 1024
+        && request.resource.contentType.matches('image/(png|jpeg|webp|gif)');
+    }
+
+    // Documents shared by teachers (notes, past papers, notices).
+    // Students open them through a link, so reads are public. Only a teacher of that
+    // center may upload into their own folder; they or the school admin may delete.
+    match /resources/{centerId}/{uid}/{fileName} {
+      allow read: if true;
+      allow create: if request.auth != null
+        && request.auth.uid == uid
+        && userDoc().role == 'teacher'
+        && userDoc().centerId == centerId
+        && request.resource.size < 25 * 1024 * 1024;
+      allow delete: if request.auth != null
+        && (request.auth.uid == uid
+            || (userDoc().role == 'admin' && userDoc().centerId == centerId));
+      allow update: if false;
+    }
+  }
+}
